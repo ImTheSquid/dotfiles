@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # satmux inflight relay: this Mac <-> `ssh server` (home.jackhogan.me:8445), TLS 1.3 PSK carriers.
 # Key lives in 1Password (Personal/satmux-psk) and server:~/.config/satmux/psk (0400).
-# Code: ~/code/satmux on both machines, main of github.com/ImTheSquid/satmux (fork of Th0rgal/satmux).
+# Code: auto-managed in ~/.local/share/satmux (override with SATMUX_REPO), main of github.com/ImTheSquid/satmux (fork of Th0rgal/satmux).
 #   setup   deploy fork main + systemd unit + key to the server (creates the key if 1Password has none)
 #   rotate  new key -> 1Password + server
 #   on      start client, then route macOS/git/gh through it
@@ -9,19 +9,49 @@
 #   status  client, carriers, proxy, server state
 set -euo pipefail
 
-REPO="$HOME/code/satmux"
+REPO="${SATMUX_REPO:-${XDG_DATA_HOME:-$HOME/.local/share}/satmux}"
 FORK=https://github.com/ImTheSquid/satmux.git
 HOST=home.jackhogan.me
 PORT=8445
 CARRIERS=12
 OP_VAULT=Personal
 OP_ITEM=satmux-psk
-STATE="$HOME/.local/state/satmux"
+STATE="${XDG_STATE_HOME:-$HOME/.local/state}/satmux"
 PIDF="$STATE/client.pid"
 LOG="$STATE/client.log"
 
 die() { echo "satmux: $*" >&2; exit 1; }
 running() { [ -f "$PIDF" ] && ps -o pid= -p "$(cat "$PIDF")" >/dev/null 2>&1; }
+
+ensure_repo() {
+  if [ -f "$REPO/satmux.py" ] && [ -x "$REPO/bin/satmux-macos" ]; then
+    return 0
+  fi
+  if [ ! -d "$REPO/.git" ]; then
+    mkdir -p "$(dirname "$REPO")"
+    git clone -q "$FORK" "$REPO" \
+      || die "failed to clone $FORK into $REPO (run '$0 setup' while online)"
+  fi
+  [ -f "$REPO/satmux.py" ] && [ -x "$REPO/bin/satmux-macos" ] \
+    || die "$REPO is missing satmux.py or bin/satmux-macos"
+}
+
+sync_repo() {
+  # Client and server must run the same commit: deploy only what is pushed.
+  if [ -n "${SATMUX_REPO:-}" ]; then
+    [ -d "$REPO/.git" ] || die "$REPO is not a git repository"
+    git -C "$REPO" fetch -q origin
+    [ "$(git -C "$REPO" rev-parse main)" = "$(git -C "$REPO" rev-parse origin/main)" ] \
+      || die "local main != origin/main ($FORK); push or pull first"
+  else
+    mkdir -p "$(dirname "$REPO")"
+    [ -d "$REPO/.git" ] || git clone -q "$FORK" "$REPO" \
+      || die "failed to clone $FORK into $REPO"
+    git -C "$REPO" remote set-url origin "$FORK"
+    git -C "$REPO" fetch -q origin && git -C "$REPO" checkout -q -B main origin/main
+    echo "client code: $(git -C "$REPO" log --oneline -1)"
+  fi
+}
 
 read_key() {
   local k
@@ -40,7 +70,7 @@ import json, os
 print(json.dumps({"title": os.environ["TITLE"], "category": "PASSWORD", "fields": [
   {"id": "password", "type": "CONCEALED", "purpose": "PASSWORD", "label": "password", "value": os.environ["KEY"]},
   {"id": "notesPlain", "type": "STRING", "purpose": "NOTES", "label": "notesPlain",
-   "value": "satmux TLS 1.3 PSK (256-bit hex). Server copy: server:~/.config/satmux/psk. Rotate: ~/satmux.sh rotate"}]}))
+   "value": "satmux TLS 1.3 PSK (256-bit hex). Server copy: server:~/.config/satmux/psk. Rotate: satmux.sh rotate"}]}))
 ' | op item create --vault "$OP_VAULT" - >/dev/null || die "1Password create failed (old key, if any, is in Archive)"
   echo "new key stored in 1Password $OP_VAULT/$OP_ITEM"
 }
@@ -62,25 +92,27 @@ restart_server() {
 }
 
 cmd_setup() {
-  # Client and server must run the same commit: deploy only what is pushed.
-  git -C "$REPO" fetch -q origin
-  [ "$(git -C "$REPO" rev-parse main)" = "$(git -C "$REPO" rev-parse origin/main)" ] \
-    || die "local main != origin/main ($FORK); push or pull first"
+  sync_repo
   op item get "$OP_ITEM" --vault "$OP_VAULT" >/dev/null 2>&1 || new_key
-  ssh server "set -e; r=~/code/satmux
-    [ -d \$r/.git ] || git clone -q $FORK \$r
-    git -C \$r remote set-url origin $FORK
-    git -C \$r fetch -q origin && git -C \$r checkout -q -B main origin/main
-    echo \"server code: \$(git -C \$r log --oneline -1)\""
+  ssh server "sh -s -- '$FORK'" <<'REMOTE'
+set -e
+fork="$1"
+r="$HOME/.local/share/satmux"
+mkdir -p "$(dirname "$r")"
+[ -d "$r/.git" ] || git clone -q "$fork" "$r"
+git -C "$r" remote set-url origin "$fork"
+git -C "$r" fetch -q origin && git -C "$r" checkout -q -B main origin/main
+echo "server code: $(git -C "$r" log --oneline -1)"
+REMOTE
   push_key
   ssh server "mkdir -p ~/.config/systemd/user && cat > ~/.config/systemd/user/satmux.service" <<EOF
-# satmux ground relay. Managed by ~/satmux.sh on the Mac.
+# satmux ground relay. Managed by satmux.sh on the Mac.
 [Unit]
 Description=satmux ground relay
 After=network-online.target
 
 [Service]
-ExecStart=/bin/sh -c "SATMUX_PSK=\$(cat %h/.config/satmux/psk) exec /usr/bin/python3 -u %h/code/satmux/satmux.py server --host 0.0.0.0 --port $PORT"
+ExecStart=/bin/sh -c "SATMUX_PSK=\$(cat %h/.config/satmux/psk) exec /usr/bin/python3 -u %h/.local/share/satmux/satmux.py server --host 0.0.0.0 --port $PORT"
 Restart=on-failure
 RestartSec=5
 NoNewPrivileges=yes
@@ -104,6 +136,7 @@ cmd_on() {
   if running; then echo "client already running"; cmd_status; return; fi
   python3 -c 'import ssl, sys; sys.exit(not hasattr(ssl.SSLContext, "set_psk_client_callback"))' \
     || die "python3 is $(python3 -V 2>&1); need >= 3.13"
+  ensure_repo
   local k
   k=$(read_key)
   mkdir -p "$STATE"
@@ -124,6 +157,7 @@ cmd_on() {
 }
 
 cmd_off() {
+  ensure_repo
   "$REPO/bin/satmux-macos" off
   if running; then kill "$(cat "$PIDF")"; fi
   rm -f "$PIDF"
