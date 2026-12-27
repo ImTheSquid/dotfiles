@@ -25,8 +25,8 @@ Volumes** in System Settings → Privacy & Security → Files and Folders.
 ```
 0 BASE   QWERTY, LEDs off
 1 NUM    symbols left, numpad right   hold middle left thumb (space)  blue
-2 NAV    F-keys, arrows, media        hold inner left thumb (bspc)    green
-3 SYS    Bluetooth, RGB, reset        hold both, or latch with T3
+2 NAV    F-keys, arrows, media        hold left pinky (NAV) or ;      green
+3 SYS    Bluetooth, RGB, reset        hold NUM + NAV, or latch with T3
 ```
 
 **BASE**
@@ -35,12 +35,13 @@ Volumes** in System Settings → Privacy & Security → Files and Folders.
 DEL    Q  W  E  R  T      Y  U  I  O  P    \
 NAV    A  S  D  F  G      H  J  K  L  ;*   '*
 SHIFT  Z* X  C  V  B      N  M  ,  .  /*   CMD
-          --  SPC  BSPC   TAB  RET  --
+          --  SPC  BSPC*  TAB  RET  --
 ```
 
-`*` marks the dual-role keys carried over from the Moonlander: `;` is NAV on
-hold, `'` is Alt, `Z` is Ctrl, `/` is Ctrl. `DEL` above `NAV` above `SHIFT` on
-the left pinky mirrors that layout's outer column.
+`*` marks the dual-role keys: `;` is NAV on hold, `'` is Alt, `Z` is Ctrl, `/`
+is Ctrl (carried over from the Moonlander), and `BSPC` is Cmd (`LGUI`) on hold.
+`DEL` above `NAV` above `SHIFT` on the left pinky mirrors that layout's outer
+column.
 
 **NUM** — left-hand symbols, right-hand numpad, as on the Moonlander
 
@@ -77,9 +78,9 @@ global-locality behaviour that relays to the peripheral.
 
 Three consequences worth knowing:
 
-- **TEST has no colour of its own.** Holding both thumbs fires both macros; the
-  last press wins, and releasing either one cuts the strip while the other is
-  still held. Press `ON` or a colour key on TEST to light it.
+- **TEST has no colour of its own.** Holding both `NUM` and `NAV` fires both
+  macros; the last press wins, and releasing either one cuts the strip while the
+  other is still held. Press `ON` or a colour key on TEST to light it.
 - **Colours set on TEST don't stick.** The next layer release turns the strip off.
 - Toggling the strip writes the underglow state to settings, debounced at 60 s
   (`CONFIG_ZMK_SETTINGS_SAVE_DEBOUNCE`), so heavy layer use costs at most one
@@ -92,8 +93,7 @@ keys, which a text editor won't show.
 
 ## Testing RGB
 
-Hold both left thumbs for SYS, or hold the inner thumb (NAV) and tap `T3` to
-latch.
+Hold `NUM` and `NAV` for SYS, or hold `NAV` (left pinky) and tap `T3` to latch.
 
 ```
 TOG   RED   GRN   BLU   WHT   EFF        BT0   BT1   BT2   BT3   BT4   BTCLR
